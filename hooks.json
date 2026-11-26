@@ -1,0 +1,12 @@
+{
+  "lessons-plugin-index": {
+    "enabled": true,
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./skills/guides/scripts/session_start_index.mjs --format antigravity",
+        "timeout": 5
+      }
+    ]
+  }
+}

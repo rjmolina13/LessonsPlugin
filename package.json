@@ -1,0 +1,39 @@
+{
+  "name": "lessons-plugin",
+  "version": "1.0.0",
+  "description": "Cross-IDE, cross-OS evergreen Markdown knowledge base plugin for AI coding agents (~/Documents/Lessons/).",
+  "type": "module",
+  "license": "MIT",
+  "author": "rjmolina13 <https://github.com/rjmolina13>",
+  "homepage": "https://github.com/rjmolina13/LessonsPlugin#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/rjmolina13/LessonsPlugin.git"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "bin": {
+    "lessons-plugin": "./scripts/install.mjs"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "install:auto": "node ./scripts/install.mjs --agent auto",
+    "index:rebuild": "node ./skills/guides/scripts/rebuild_index.mjs",
+    "index:check": "node ./skills/guides/scripts/rebuild_index.mjs --check"
+  },
+  "keywords": [
+    "ai-agent",
+    "antigravity",
+    "claude-code",
+    "gemini-cli",
+    "cursor",
+    "windsurf",
+    "github-copilot",
+    "codex",
+    "agent-skills",
+    "knowledge-base",
+    "lessons-learned",
+    "markdown"
+  ]
+}

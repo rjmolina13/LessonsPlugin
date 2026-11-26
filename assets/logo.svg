@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none" role="img" aria-label="LessonsPlugin logo">
+  <defs>
+    <linearGradient id="lp-bg" x1="16" y1="16" x2="112" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E3A5F"/>
+      <stop offset="100%" stop-color="#0F766E"/>
+    </linearGradient>
+    <linearGradient id="lp-spark" x1="78" y1="22" x2="106" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE047"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+  </defs>
+  <!-- Rounded square badge with ~10% outer margin for Antigravity UI & GitHub light/dark themes -->
+  <rect x="13" y="13" width="102" height="102" rx="22" fill="url(#lp-bg)" stroke="#38BDF8" stroke-opacity="0.45" stroke-width="2.5"/>
+  <!-- Open reusable guide book -->
+  <path d="M32 45C32 41.686 34.686 39 38 39H56C60.418 39 64 42.582 64 47V91C64 87.686 61.314 85 58 85H38C34.686 85 32 82.314 32 79V45Z" fill="#F8FAFC"/>
+  <path d="M96 45C96 41.686 93.314 39 90 39H72C67.582 39 64 42.582 64 47V91C64 87.686 66.686 85 70 85H90C93.314 85 96 82.314 96 79V45Z" fill="#E2E8F0"/>
+  <!-- Spine crease -->
+  <path d="M64 47V91" stroke="#0F172A" stroke-opacity="0.25" stroke-width="2.5" stroke-linecap="round"/>
+  <!-- Structured markdown lines (left page) -->
+  <line x1="40" y1="53" x2="56" y2="53" stroke="#0F766E" stroke-width="3.5" stroke-linecap="round"/>
+  <line x1="40" y1="63" x2="54" y2="63" stroke="#64748B" stroke-width="3" stroke-linecap="round"/>
+  <line x1="40" y1="72" x2="56" y2="72" stroke="#64748B" stroke-width="3" stroke-linecap="round"/>
+  <!-- Structured markdown lines (right page) -->
+  <line x1="72" y1="53" x2="88" y2="53" stroke="#1E3A5F" stroke-width="3.5" stroke-linecap="round"/>
+  <line x1="72" y1="63" x2="86" y2="63" stroke="#64748B" stroke-width="3" stroke-linecap="round"/>
+  <line x1="72" y1="72" x2="82" y2="72" stroke="#64748B" stroke-width="3" stroke-linecap="round"/>
+  <!-- Insight spark -->
+  <path d="M92 22L95.2 30.8L104 34L95.2 37.2L92 46L88.8 37.2L80 34L88.8 30.8L92 22Z" fill="url(#lp-spark)"/>
+</svg>

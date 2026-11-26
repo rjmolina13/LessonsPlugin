@@ -1,0 +1,22 @@
+{
+  "name": "lessons-plugin",
+  "version": "1.0.0",
+  "description": "Cross-IDE, cross-OS evergreen Markdown knowledge base in ~/Documents/Lessons/ with SessionStart index recall, lean milestone capture rule, and /guides slash command.",
+  "author": {
+    "name": "rjmolina13",
+    "url": "https://github.com/rjmolina13"
+  },
+  "homepage": "https://github.com/rjmolina13/LessonsPlugin#readme",
+  "repository": "https://github.com/rjmolina13/LessonsPlugin",
+  "license": "MIT",
+  "keywords": [
+    "lessons",
+    "guides",
+    "knowledge-base",
+    "markdown",
+    "progressive-disclosure"
+  ],
+  "skills": "./skills",
+  "commands": "./commands",
+  "hooks": "./hooks/hooks.json"
+}

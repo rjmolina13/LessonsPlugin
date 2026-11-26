@@ -1,0 +1,7 @@
+name = "guides"
+description = "Save, search, audit, or re-index reusable dual AI- and human-readable Markdown guides in ~/Documents/Lessons/."
+prompt = """
+Load and follow the `guides` skill (`skills/guides/SKILL.md`) with arguments: {{args}}
+
+If no arguments were given, default to `save`: distill reusable knowledge from this session into `~/Documents/Lessons/<topic-slug>/` using clear, natural, complete prose paired with structured YAML frontmatter, redact all secrets, and run `rebuild_index.mjs` to update `INDEX.md`.
+"""

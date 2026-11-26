@@ -1,0 +1,21 @@
+{
+  "name": "lessons-plugin",
+  "displayName": "LessonsPlugin",
+  "version": "1.0.0",
+  "description": "Cross-IDE, cross-OS evergreen Markdown knowledge base in ~/Documents/Lessons/ with SessionStart index recall, lean milestone capture rule, and /guides slash command for dual AI- and human-readable guides.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "/guides save — Distill what we solved in this session into a reusable guide",
+    "/guides search — Check ~/Documents/Lessons/ for existing guides on this topic",
+    "/guides audit — Inspect ~/Documents/Lessons/ for duplicates, missing metadata, or stale index"
+  ],
+  "author": {
+    "name": "rjmolina13",
+    "url": "https://github.com/rjmolina13"
+  },
+  "homepage": "https://github.com/rjmolina13/LessonsPlugin#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/rjmolina13/LessonsPlugin"
+  }
+}
