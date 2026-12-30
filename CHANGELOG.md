@@ -5,6 +5,14 @@ All notable changes to `LessonsPlugin` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **One-liner online installer scripts (`scripts/online-install.sh` & `scripts/online-install.ps1`):**
+  - Shortened via `https://i.rubyj.xyz/LessonsInstaller.sh` (macOS/Linux/WSL `curl -fsSL ... | bash`) and `https://i.rubyj.xyz/LessonsInstaller.ps1` (Windows PowerShell `irm ... | iex`).
+  - Downloads the GitHub repository archive (zero `git` requirement) into an isolated temporary directory, runs `scripts/install.mjs` from the user's real CWD (with `/dev/tty` interactive reconnect on Unix and shell-safe error handling on PowerShell), and guarantees full temp-directory cleanup on exit.
+  - Added hermetic end-to-end online installer tests across all 3 CI operating systems and direct source transparency links in `README.md`.
+
 ## [1.1.0] - 2026-12-30
 
 ### Added

@@ -78,7 +78,16 @@ Confirm all 6 test suites pass on the target OS before installing.
 
 #### 4. Install for Your AI IDE(s) on the Target Machine
 
-- **Interactive wizard *(Recommended — lets you choose `Redacted` vs. `Personal`, IDEs, scope, and KB path)*:**
+- **One-liner online installer *(No `git` clone required; auto-cleans temp files)*:**
+  - *Windows (PowerShell):*
+    ```powershell
+    irm https://i.rubyj.xyz/LessonsInstaller.ps1 | iex
+    ```
+  - *macOS / Linux / WSL:*
+    ```bash
+    curl -fsSL https://i.rubyj.xyz/LessonsInstaller.sh | bash
+    ```
+- **Local interactive wizard (from cloned repo — lets you choose `Redacted` vs. `Personal`, IDEs, scope, and KB path):**
   - *macOS / Linux / WSL:*
     ```bash
     bash install.sh

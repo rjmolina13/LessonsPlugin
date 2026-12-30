@@ -158,9 +158,38 @@ All scripts, hooks, and the interactive installer use **zero-dependency Node.js 
 
 ### Installation
 
-#### Option 1: Interactive Cross-OS Installer *(Recommended — pick `Redacted` or `Personal` + IDEs)*
+#### Option 1: One-Liner Online Installer *(Fastest — No `git` Required)*
 
-Running the installer with no arguments in any terminal launches a zero-dependency interactive wizard that lets you choose your variant (`Redacted` vs. `Personal`), target AI IDEs, scope (`global` or `project`), and Lessons folder path:
+Copy and run the one-liner for your OS. It downloads `LessonsPlugin` from GitHub into an isolated temporary directory, launches the interactive installer (letting you choose **`Redacted`** vs. **`Personal`**, target AI IDEs, scope, and KB path), and **automatically deletes all temporary downloaded files** on exit (success, error, or `Ctrl+C`):
+
+* **Windows (PowerShell 5.1 & PowerShell 7+):**
+  ```powershell
+  irm https://i.rubyj.xyz/LessonsInstaller.ps1 | iex
+  ```
+  *With non-interactive CLI flags:*
+  ```powershell
+  & ([scriptblock]::Create((irm https://i.rubyj.xyz/LessonsInstaller.ps1))) --variant redacted --agent auto --yes
+  ```
+
+* **macOS / Linux / WSL:**
+  ```bash
+  curl -fsSL https://i.rubyj.xyz/LessonsInstaller.sh | bash
+  ```
+  *With non-interactive CLI flags:*
+  ```bash
+  curl -fsSL https://i.rubyj.xyz/LessonsInstaller.sh | bash -s -- --variant redacted --agent auto --yes
+  ```
+
+> [!NOTE]
+> **Script Transparency & Verification:** Always inspect scripts before running remote one-liners. The `i.rubyj.xyz` short links transparently `302` redirect straight to this repository's raw files on GitHub (verifiable with `curl -fsSI https://i.rubyj.xyz/LessonsInstaller.sh` or `curl -fsSI https://i.rubyj.xyz/LessonsInstaller.ps1`):
+> - **PowerShell script source:** [scripts/online-install.ps1](https://github.com/rjmolina13/LessonsPlugin/blob/main/scripts/online-install.ps1) ([raw](https://raw.githubusercontent.com/rjmolina13/LessonsPlugin/refs/heads/main/scripts/online-install.ps1))
+> - **Bash script source:** [scripts/online-install.sh](https://github.com/rjmolina13/LessonsPlugin/blob/main/scripts/online-install.sh) ([raw](https://raw.githubusercontent.com/rjmolina13/LessonsPlugin/refs/heads/main/scripts/online-install.sh))
+> - **Underlying Node.js installer:** [scripts/install.mjs](https://github.com/rjmolina13/LessonsPlugin/blob/main/scripts/install.mjs)
+> - Pin a specific tag or commit with `LESSONS_PLUGIN_REF=v1.1.0` before running (defaults to `main`).
+
+#### Option 2: Clone & Run Local Interactive Installer
+
+If you prefer cloning the repository locally first:
 
 * **macOS / Linux / WSL:**
   ```bash
@@ -179,7 +208,7 @@ Running the installer with no arguments in any terminal launches a zero-dependen
   npx github:rjmolina13/LessonsPlugin
   ```
 
-#### Option 2: Non-Interactive CLI Flags (Scripts / CI / Quick Switching)
+#### Option 3: Non-Interactive CLI Flags (Scripts / CI / Quick Switching)
 
 ```bash
 # Install Redacted variant (zero secrets) for auto-detected IDEs
@@ -198,7 +227,7 @@ node scripts/install.mjs --variant redacted --agent antigravity --yes
 node scripts/install.mjs --uninstall --agent antigravity
 ```
 
-#### Option 3: Direct Native Harness Installs *(Defaults to `Redacted`)*
+#### Option 4: Direct Native Harness Installs *(Defaults to `Redacted`)*
 
 * **Google Antigravity:** `agy plugin install https://github.com/rjmolina13/LessonsPlugin`
 * **Claude Code:** `/plugin marketplace add rjmolina13/LessonsPlugin` -> `/plugin install lessons-plugin@lessons-plugin`

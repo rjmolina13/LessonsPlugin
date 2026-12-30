@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -530,5 +531,173 @@ test("install.mjs supports Redacted & Personal variants, switches cleanly, gates
   } finally {
     fs.rmSync(tmpHome, { recursive: true, force: true });
     fs.rmSync(tmpProj, { recursive: true, force: true });
+  }
+});
+
+test("online installers (online-install.sh & online-install.ps1) enforce safety, download, install, and clean temp dirs", async () => {
+  const shPath = path.join(REPO_ROOT, "scripts", "online-install.sh");
+  const ps1Path = path.join(REPO_ROOT, "scripts", "online-install.ps1");
+  assert.ok(fs.existsSync(shPath), "Missing scripts/online-install.sh");
+  assert.ok(fs.existsSync(ps1Path), "Missing scripts/online-install.ps1");
+
+  const shText = fs.readFileSync(shPath, "utf8");
+  const ps1Text = fs.readFileSync(ps1Path, "utf8");
+
+  // Safety & portability invariants
+  assert.ok(shText.includes("trap cleanup EXIT INT TERM"), "online-install.sh must trap cleanup on EXIT/INT/TERM");
+  assert.ok(shText.includes("< /dev/tty"), "online-install.sh must reconnect /dev/tty for curl | bash interactivity");
+  assert.ok(ps1Text.includes("finally"), "online-install.ps1 must clean up temp dir in finally block");
+  assert.ok(ps1Text.includes("Remove-Item"), "online-install.ps1 must remove temp directory");
+  assert.ok(!/^\s*exit\b/m.test(ps1Text), "online-install.ps1 must not call bare exit (would close PowerShell under irm | iex)");
+
+  if (process.platform !== "win32") {
+    const syntaxCheck = spawnSync("bash", ["-n", shPath], { encoding: "utf8" });
+    assert.equal(syntaxCheck.status, 0, syntaxCheck.stderr);
+
+    // Reject invalid LESSONS_PLUGIN_REF before downloading
+    const badRef = spawnSync("bash", [shPath], {
+      env: { ...process.env, LESSONS_PLUGIN_REF: "../bad;ref" },
+      encoding: "utf8",
+    });
+    assert.notEqual(badRef.status, 0);
+  }
+
+  // Hermetic end-to-end test: package local repo archive, serve over 127.0.0.1, run online bootstrapper, verify cleanup
+  const tmpWork = makeTempDir("lessons-online-test-");
+  const tmpHome = path.join(tmpWork, "home");
+  const tmpKb = path.join(tmpHome, "Documents", "Lessons");
+  const isolatedTmp = path.join(tmpWork, "scratch-tmp");
+  fs.mkdirSync(tmpHome, { recursive: true });
+  fs.mkdirSync(isolatedTmp, { recursive: true });
+
+  let server;
+  try {
+    const isWin = process.platform === "win32";
+    const archiveFile = path.join(tmpWork, isWin ? "repo.zip" : "repo.tar.gz");
+    const stageRoot = path.join(tmpWork, "stage");
+    const stageRepo = path.join(stageRoot, "LessonsPlugin-main");
+    fs.mkdirSync(stageRepo, { recursive: true });
+
+    // Copy minimal repo tree needed by scripts/install.mjs
+    for (const rel of [
+      "plugin.json",
+      "hooks.json",
+      "gemini-extension.json",
+      "package.json",
+      "assets",
+      "rules",
+      "skills",
+      "scripts",
+      "variants",
+    ]) {
+      fs.cpSync(path.join(REPO_ROOT, rel), path.join(stageRepo, rel), { recursive: true });
+    }
+
+    if (isWin) {
+      execFileSync(
+        "pwsh",
+        [
+          "-NoProfile",
+          "-Command",
+          `Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::CreateFromDirectory('${stageRoot.replace(/'/g, "''")}', '${archiveFile.replace(/'/g, "''")}')`,
+        ],
+        { encoding: "utf8" }
+      );
+    } else {
+      execFileSync("tar", ["-czf", archiveFile, "-C", stageRoot, "LessonsPlugin-main"], {
+        encoding: "utf8",
+      });
+    }
+
+    const archiveBytes = fs.readFileSync(archiveFile);
+    server = http.createServer((_req, res) => {
+      res.writeHead(200, { "Content-Type": isWin ? "application/zip" : "application/gzip" });
+      res.end(archiveBytes);
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address();
+    const archiveUrl = `http://127.0.0.1:${port}/archive`;
+
+    const runAsync = (cmd, args, opts) =>
+      new Promise((resolve, reject) => {
+        const child = spawn(cmd, args, opts);
+        let stdout = "";
+        let stderr = "";
+        child.stdout.on("data", (d) => {
+          stdout += d.toString();
+        });
+        child.stderr.on("data", (d) => {
+          stderr += d.toString();
+        });
+        child.on("error", reject);
+        child.on("close", (status) => resolve({ status, stdout, stderr }));
+      });
+
+    const runner = isWin
+      ? await runAsync(
+          "pwsh",
+          [
+            "-NoProfile",
+            "-File",
+            ps1Path,
+            "--variant",
+            "redacted",
+            "--agent",
+            "antigravity",
+            "--home",
+            tmpHome,
+            "--lessons-dir",
+            tmpKb,
+            "--yes",
+          ],
+          {
+            env: {
+              ...process.env,
+              TEMP: isolatedTmp,
+              TMP: isolatedTmp,
+              LESSONS_PLUGIN_ARCHIVE_URL: archiveUrl,
+            },
+          }
+        )
+      : await runAsync(
+          "bash",
+          [
+            shPath,
+            "--variant",
+            "redacted",
+            "--agent",
+            "antigravity",
+            "--home",
+            tmpHome,
+            "--lessons-dir",
+            tmpKb,
+            "--yes",
+          ],
+          {
+            env: {
+              ...process.env,
+              TMPDIR: isolatedTmp,
+              LESSONS_PLUGIN_ARCHIVE_URL: archiveUrl,
+            },
+          }
+        );
+
+    assert.equal(runner.status, 0, `Online installer failed:\nSTDOUT:\n${runner.stdout}\nSTDERR:\n${runner.stderr}`);
+    assert.ok(
+      fs.existsSync(path.join(tmpHome, ".gemini", "config", "plugins", "lessons-plugin", "plugin.json")),
+      "Plugin must be installed into target home"
+    );
+    assert.ok(fs.existsSync(path.join(tmpKb, "INDEX.md")), "Lessons KB must be bootstrapped");
+
+    // Verify zero leftover temporary download folders remain
+    const leftovers = fs
+      .readdirSync(isolatedTmp)
+      .filter((name) => name.startsWith("lessons-plugin-install-"));
+    assert.deepEqual(leftovers, [], `Expected temp dir cleanup, found leftovers: ${leftovers.join(", ")}`);
+  } finally {
+    if (server) {
+      await new Promise((resolve) => server.close(resolve));
+    }
+    fs.rmSync(tmpWork, { recursive: true, force: true });
   }
 });

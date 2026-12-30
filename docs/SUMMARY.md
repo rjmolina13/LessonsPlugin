@@ -48,6 +48,7 @@
 | [`skills/guides/scripts/session_start_index.mjs`](../skills/guides/scripts/session_start_index.mjs) | Harness-aware, fail-open, 5,000-char-capped `SessionStart` context injector |
 | [`scripts/install.mjs`](../scripts/install.mjs) | Unified 20-agent installer, rule-adapter compiler, `--dry-run`, `--uninstall` |
 | [`install.sh`](../install.sh) & [`install.ps1`](../install.ps1) | Thin macOS/Linux/WSL and Windows PowerShell wrappers verifying Node `>= 18` |
+| [`scripts/online-install.sh`](../scripts/online-install.sh) & [`scripts/online-install.ps1`](../scripts/online-install.ps1) | Transparent one-liner online bootstrappers (`https://i.rubyj.xyz/LessonsInstaller.{sh,ps1}`): download archive to temp dir, run `install.mjs`, auto-clean temp dir |
 | [`tests/lessons-plugin.test.mjs`](../tests/lessons-plugin.test.mjs) | Zero-dependency `node:test` test suite |
 | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | 3-OS GitHub Actions CI (`ubuntu-latest`, `macos-latest`, `windows-latest`) |
 | [`README.md`](../README.md), [`LICENSE`](../LICENSE), [`CHANGELOG.md`](../CHANGELOG.md), [`.gitattributes`](../.gitattributes), [`.gitignore`](../.gitignore) | Release documentation (`Best-README-Template`), MIT license, LF normalization |
