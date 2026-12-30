@@ -6,14 +6,14 @@
   },
   "metadata": {
     "description": "Evergreen, dual AI- and human-readable Markdown lessons knowledge base plugin for AI coding agents.",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   "plugins": [
     {
       "name": "lessons-plugin",
       "source": "./",
-      "description": "Cross-IDE evergreen Markdown knowledge base in ~/Documents/Lessons/ with SessionStart index recall and /guides command.",
-      "version": "1.0.0",
+      "description": "Cross-IDE evergreen Markdown knowledge base in ~/Documents/Lessons/ with Redacted and Personal variants, SessionStart index recall, and /guides command.",
+      "version": "1.1.0",
       "author": {
         "name": "rjmolina13"
       },

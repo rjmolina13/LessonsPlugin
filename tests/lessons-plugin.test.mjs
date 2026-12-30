@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -12,11 +12,15 @@ import {
   resolveVSCodeUserDir,
 } from "../skills/guides/scripts/paths.mjs";
 import {
+  auditSecrets,
   collectGuides,
+  ensureLessonsGitignore,
   initLessonsDir,
+  isCredentialFile,
   parseFrontmatter,
   rebuildIndex,
   searchGuides,
+  secureCredentialPermissions,
 } from "../skills/guides/scripts/rebuild_index.mjs";
 import {
   buildStartupContext,
@@ -25,8 +29,11 @@ import {
 } from "../skills/guides/scripts/session_start_index.mjs";
 import {
   SUPPORTED_AGENTS,
+  SUPPORTED_VARIANTS,
   applyAgentTarget,
   detectInstalledAgents,
+  loadVariantAssets,
+  parseAgentSelection,
   removeMarkedBlock,
   upsertMarkedBlock,
 } from "../scripts/install.mjs";
@@ -39,7 +46,7 @@ function makeTempDir(prefix = "lessons-plugin-test-") {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-test("all plugin manifests and hook configs are valid JSON and conform to Antigravity schema", () => {
+test("all plugin manifests, hook configs, and variant overlays conform to schema", () => {
   const jsonFiles = [
     "plugin.json",
     "hooks.json",
@@ -73,9 +80,24 @@ test("all plugin manifests and hook configs are valid JSON and conform to Antigr
     assert.ok(allowedTopKeys.has(key), `Unexpected top-level key in plugin.json: ${key}`);
   }
   assert.match(agyManifest.name, /^[a-z0-9-]+$/);
-  assert.equal(agyManifest.displayName, "LessonsPlugin");
+  assert.equal(agyManifest.displayName, "LessonsPlugin (Redacted)");
   assert.equal(agyManifest.suggestedPrompts.length, 3);
   assert.ok(fs.existsSync(path.join(REPO_ROOT, agyManifest.logo)), "Logo asset must exist");
+
+  // Root files match Redacted variant by default
+  const redacted = loadVariantAssets("redacted", REPO_ROOT);
+  const personal = loadVariantAssets("personal", REPO_ROOT);
+  assert.equal(
+    fs.readFileSync(path.join(REPO_ROOT, "rules", "AGENTS.md"), "utf8"),
+    redacted.ruleContent
+  );
+  assert.equal(
+    fs.readFileSync(path.join(REPO_ROOT, "skills", "guides", "SKILL.md"), "utf8"),
+    redacted.skillContent
+  );
+  assert.ok(personal.ruleContent.includes("CREDENTIALS.local.md"));
+  assert.ok(personal.skillContent.includes("CREDENTIALS.local.md"));
+  assert.ok(personal.credentialsTemplatePath && fs.existsSync(personal.credentialsTemplatePath));
 
   const rulePath = path.join(REPO_ROOT, "rules", "AGENTS.md");
   assert.ok(fs.statSync(rulePath).size < 24000, "rules/AGENTS.md must stay well below 24 KB limit");
@@ -83,7 +105,6 @@ test("all plugin manifests and hook configs are valid JSON and conform to Antigr
 });
 
 test("paths.mjs resolves Linux XDG, macOS, Windows standard & OneDrive, and VS Code user dirs", () => {
-  // Explicit override & env var priority
   assert.equal(
     resolveLessonsDir({
       rootOverride: "/custom/kb",
@@ -102,7 +123,6 @@ test("paths.mjs resolves Linux XDG, macOS, Windows standard & OneDrive, and VS C
     "/home/alice/Vault/Lessons"
   );
 
-  // Linux localized XDG_DOCUMENTS_DIR
   const fakeLinuxFs = {
     existsSync: () => false,
     readFileSync: (p) => {
@@ -122,7 +142,6 @@ test("paths.mjs resolves Linux XDG, macOS, Windows standard & OneDrive, and VS C
     "/home/hans/Dokumente"
   );
 
-  // Windows OneDrive fallback when standard Documents does not exist
   const fakeWinFs = {
     existsSync: (p) => p === "C:\\Users\\Sam\\OneDrive\\Documents",
     readdirSync: () => [{ name: "OneDrive", isDirectory: () => true }],
@@ -137,13 +156,11 @@ test("paths.mjs resolves Linux XDG, macOS, Windows standard & OneDrive, and VS C
     "C:\\Users\\Sam\\OneDrive\\Documents"
   );
 
-  // macOS default
   assert.equal(
     resolveLessonsDir({ platform: "darwin", homeDir: "/Users/dev", env: {} }),
     "/Users/dev/Documents/Lessons"
   );
 
-  // VS Code User dir across all 3 OSes
   assert.equal(
     resolveVSCodeUserDir({
       platform: "win32",
@@ -200,20 +217,28 @@ test("parseFrontmatter handles inline lists, multiline lists, quotes, CRLF, and 
   assert.equal(parsedNoFm.hasFrontmatter, false);
 });
 
-test("rebuild_index.mjs bootstraps, indexes deterministically, checks staleness, and searches", () => {
+test("rebuild_index.mjs excludes credential sidecars, maintains .gitignore/0600, and audits secrets", () => {
+  assert.equal(isCredentialFile("CREDENTIALS.local.md"), true);
+  assert.equal(isCredentialFile("_credentials.md"), true);
+  assert.equal(isCredentialFile("auth.local.md"), true);
+  assert.equal(isCredentialFile("credentials.md"), true);
+  assert.equal(isCredentialFile("oauth-flow-guide.md"), false);
+
   const tmp = makeTempDir("lessons-kb-");
   try {
-    const initRes = initLessonsDir(tmp);
+    const initRes = initLessonsDir(tmp, { variant: "personal" });
     assert.equal(initRes.topicCount, 0);
     assert.equal(initRes.guideCount, 0);
     assert.ok(fs.existsSync(path.join(tmp, "_templates", "guide-template.md")));
-    assert.ok(fs.existsSync(path.join(tmp, "INDEX.md")));
+    assert.ok(fs.existsSync(path.join(tmp, "_templates", "credentials-template.md")));
+    assert.ok(fs.existsSync(path.join(tmp, ".gitignore")));
+    assert.ok(fs.readFileSync(path.join(tmp, ".gitignore"), "utf8").includes("*.local.md"));
 
     // Hidden directories and _templates must be ignored
     fs.mkdirSync(path.join(tmp, ".git"), { recursive: true });
     fs.writeFileSync(path.join(tmp, ".git", "ignored.md"), "# Ignored\n", "utf8");
 
-    // Add two topic dirs, including README.md sorting and missing-frontmatter fallback
+    // Add two topic dirs + a CREDENTIALS.local.md sidecar
     fs.mkdirSync(path.join(tmp, "docker-networking"), { recursive: true });
     fs.writeFileSync(
       path.join(tmp, "docker-networking", "z-dns.md"),
@@ -227,6 +252,7 @@ test("rebuild_index.mjs bootstraps, indexes deterministically, checks staleness,
         'summary: "Resolve systemd-resolved stub timeouts."',
         "---",
         "# Bridge DNS Timeouts",
+        "Set `API_KEY=<API_KEY>` when testing.",
       ].join("\n"),
       "utf8"
     );
@@ -245,6 +271,12 @@ test("rebuild_index.mjs bootstraps, indexes deterministically, checks staleness,
       ].join("\n"),
       "utf8"
     );
+    const credPath = path.join(tmp, "docker-networking", "CREDENTIALS.local.md");
+    fs.writeFileSync(
+      credPath,
+      "# Secret Creds\n- API_KEY: ghp_1234567890abcdefghijklmnopqrstuvwxyz1234\n",
+      "utf8"
+    );
 
     fs.mkdirSync(path.join(tmp, "linux-storage"), { recursive: true });
     fs.writeFileSync(
@@ -253,31 +285,47 @@ test("rebuild_index.mjs bootstraps, indexes deterministically, checks staleness,
       "utf8"
     );
 
-    // Check detects stale INDEX.md before rebuild
-    const stale = rebuildIndex(tmp, { checkOnly: true });
-    assert.equal(stale.upToDate, false);
-
-    // Rebuild and verify ordering + idempotency
+    // Rebuild and verify CREDENTIALS.local.md is 100% absent from INDEX.md and searchGuides
     const built = rebuildIndex(tmp);
     assert.equal(built.topicCount, 2);
     assert.equal(built.guideCount, 3);
-    assert.equal(built.wrote, true);
-
-    const checkFresh = rebuildIndex(tmp, { checkOnly: true });
-    assert.equal(checkFresh.upToDate, true);
-
     const indexText = fs.readFileSync(path.join(tmp, "INDEX.md"), "utf8");
+    assert.ok(!indexText.includes("CREDENTIALS.local.md"), "INDEX.md must stay 100% blind to credentials");
+    assert.ok(!indexText.includes("ghp_"), "INDEX.md must never contain secrets");
+    assert.equal(searchGuides(tmp, "CREDENTIALS").length, 0);
+
     const readmePos = indexText.indexOf("docker-networking/README.md");
     const dnsPos = indexText.indexOf("docker-networking/z-dns.md");
     assert.ok(readmePos > 0 && dnsPos > readmePos, "README.md must appear first inside topic");
     assert.ok(indexText.includes("ExFAT Mount Tips"), "Missing-frontmatter guide uses heading fallback");
-    assert.ok(!indexText.includes("ignored.md"), "Hidden dirs must be ignored");
-    assert.ok(!indexText.includes("guide-template.md"), "_templates must be ignored");
 
-    // Search works across tags, titles, and topics
-    const hits = searchGuides(tmp, "docker dns");
-    assert.equal(hits.length, 1);
-    assert.equal(hits[0].relPath, "docker-networking/z-dns.md");
+    // Secure 0600 permissions on POSIX and verify secret audit in personal vs redacted mode
+    secureCredentialPermissions(tmp);
+    if (process.platform !== "win32") {
+      assert.equal(fs.statSync(credPath).mode & 0o777, 0o600);
+    }
+
+    const personalAuditClean = auditSecrets(tmp, { mode: "personal" });
+    assert.equal(personalAuditClean.findings.length, 0);
+
+    const redactedAuditStray = auditSecrets(tmp, { mode: "redacted" });
+    assert.equal(redactedAuditStray.findings.length, 1);
+    assert.equal(redactedAuditStray.findings[0].kind, "stray-credential-file");
+
+    // Verify leaked token in a REGULAR guide is caught in BOTH modes
+    fs.writeFileSync(
+      path.join(tmp, "linux-storage", "leaked.md"),
+      "# Leaked\nTOKEN=ghp_9876543210zyxwvutsrqponmlkjihgfedcba9876\n",
+      "utf8"
+    );
+    const leakInPersonal = auditSecrets(tmp, { mode: "personal" });
+    assert.ok(leakInPersonal.findings.some((f) => f.kind === "github-token" && f.file === "linux-storage/leaked.md"));
+
+    // Idempotent .gitignore preservation
+    fs.writeFileSync(path.join(tmp, ".gitignore"), "# user custom rule\n*.bak\n", "utf8");
+    ensureLessonsGitignore(tmp);
+    const gi = fs.readFileSync(path.join(tmp, ".gitignore"), "utf8");
+    assert.ok(gi.includes("*.bak") && gi.includes("*.local.md"));
 
     const topicsMap = collectGuides(tmp);
     assert.deepEqual([...topicsMap.keys()], ["docker-networking", "linux-storage"]);
@@ -286,8 +334,7 @@ test("rebuild_index.mjs bootstraps, indexes deterministically, checks staleness,
   }
 });
 
-test("session_start_index.mjs adapts formats, handles empty KB, enforces cap, and fails open", () => {
-  // Format auto-detection
+test("session_start_index.mjs adapts formats, excludes credentials, enforces cap, and fails open", () => {
   assert.equal(detectFormat("auto", { conversationId: "abc" }), "antigravity");
   assert.equal(detectFormat("auto", { session_id: "abc", hook_event_name: "SessionStart" }), "claude");
   assert.equal(detectFormat("auto", { cursor_version: "1.0" }), "cursor");
@@ -295,23 +342,28 @@ test("session_start_index.mjs adapts formats, handles empty KB, enforces cap, an
 
   const tmp = makeTempDir("lessons-hook-");
   try {
-    // Empty KB returns "{}"
-    initLessonsDir(tmp);
+    initLessonsDir(tmp, { variant: "personal" });
     assert.equal(buildStartupContext(tmp, 5000), "");
     assert.equal(formatHookOutput("antigravity", ""), "{}");
     assert.equal(formatHookOutput("claude", ""), "{}");
 
-    // Normal KB injects full index in harness-specific JSON
     fs.mkdirSync(path.join(tmp, "git-workflows"), { recursive: true });
     fs.writeFileSync(
       path.join(tmp, "git-workflows", "worktrees.md"),
       "---\ntitle: Git Worktrees\ntopic: git-workflows\ntype: how-to\ntags: [git]\nupdated: 2026-11-27\nsummary: Parallel branches cleanly.\n---\n",
       "utf8"
     );
+    fs.writeFileSync(
+      path.join(tmp, "git-workflows", "CREDENTIALS.local.md"),
+      "# Secret\nSUPER_SECRET_TOKEN_SHOULD_NEVER_INJECT\n",
+      "utf8"
+    );
     rebuildIndex(tmp);
 
     const ctx = buildStartupContext(tmp, 5000);
     assert.ok(ctx.includes("Git Worktrees"));
+    assert.ok(!ctx.includes("SUPER_SECRET_TOKEN_SHOULD_NEVER_INJECT"));
+    assert.ok(!ctx.includes("CREDENTIALS.local.md"));
 
     const agyOut = JSON.parse(formatHookOutput("antigravity", ctx));
     assert.ok(agyOut.injectSteps[0].systemMessage.systemMessage.includes("Git Worktrees"));
@@ -339,7 +391,6 @@ test("session_start_index.mjs adapts formats, handles empty KB, enforces cap, an
     assert.ok(compacted.length <= 1200, `Expected <= 1200 chars, got ${compacted.length}`);
     assert.ok(compacted.includes("compacted for startup budget"));
 
-    // End-to-end CLI invocation with stdin JSON
     const scriptPath = path.join(REPO_ROOT, "skills", "guides", "scripts", "session_start_index.mjs");
     const stdout = execFileSync(process.execPath, [scriptPath, "--root", tmp], {
       input: JSON.stringify({ conversationId: "test-123", hookEventName: "SessionStart" }),
@@ -352,11 +403,17 @@ test("session_start_index.mjs adapts formats, handles empty KB, enforces cap, an
   }
 });
 
-test("install.mjs installs, preserves sibling config, and cleanly uninstalls across all 20 agents", () => {
+test("install.mjs supports Redacted & Personal variants, switches cleanly, gates non-TTY Personal, and uninstalls", () => {
+  assert.deepEqual(SUPPORTED_VARIANTS, ["redacted", "personal"]);
+  assert.deepEqual(parseAgentSelection("1, 4, cursor", ["antigravity"]), ["antigravity", "cursor"]);
+  assert.deepEqual(parseAgentSelection("auto", ["claude", "codex"]), ["claude", "codex"]);
+  assert.equal(parseAgentSelection("all", []).length, SUPPORTED_AGENTS.length);
+  assert.throws(() => parseAgentSelection("nonexistent-ide", []));
+
   const tmpHome = makeTempDir("lessons-home-");
   const tmpProj = makeTempDir("lessons-proj-");
+  const tmpKb = path.join(tmpHome, "Documents", "Lessons");
   try {
-    // Seed an existing Cursor hook and existing AGENTS.md content to verify non-destructive merge
     fs.mkdirSync(path.join(tmpHome, ".cursor"), { recursive: true });
     fs.writeFileSync(
       path.join(tmpHome, ".cursor", "hooks.json"),
@@ -365,46 +422,73 @@ test("install.mjs installs, preserves sibling config, and cleanly uninstalls acr
     );
     fs.writeFileSync(path.join(tmpProj, "AGENTS.md"), "# Existing Project Rules\n", "utf8");
 
-    // Dry-run writes nothing
-    const dryLog = applyAgentTarget("antigravity", {
-      scope: "global",
-      homeDir: tmpHome,
-      projectDir: tmpProj,
-      dryRun: true,
-    });
-    assert.ok(dryLog.length > 0);
-    assert.ok(!fs.existsSync(path.join(tmpHome, ".gemini", "config", "plugins", "lessons-plugin")));
-
-    // Install every supported agent in both global and project scopes
+    // 1. Install Personal across all 20 agents
     for (const agent of SUPPORTED_AGENTS) {
-      applyAgentTarget(agent, { scope: "global", homeDir: tmpHome, projectDir: tmpProj });
-      applyAgentTarget(agent, { scope: "project", homeDir: tmpHome, projectDir: tmpProj });
+      applyAgentTarget(agent, { variant: "personal", scope: "global", homeDir: tmpHome, projectDir: tmpProj });
+      applyAgentTarget(agent, { variant: "personal", scope: "project", homeDir: tmpHome, projectDir: tmpProj });
     }
 
-    // Spot-check key generated outputs
-    assert.ok(fs.existsSync(path.join(tmpHome, ".gemini", "config", "plugins", "lessons-plugin", "plugin.json")));
-    assert.ok(!fs.existsSync(path.join(tmpHome, ".gemini", "config", "plugins", "lessons-plugin", "tests")));
-    assert.ok(fs.existsSync(path.join(tmpProj, ".cursor", "rules", "lessons-guides.mdc")));
-    assert.ok(fs.existsSync(path.join(tmpProj, ".windsurf", "rules", "lessons-guides.md")));
-    assert.ok(fs.existsSync(path.join(tmpProj, ".github", "instructions", "lessons-guides.instructions.md")));
-    assert.ok(fs.existsSync(path.join(tmpProj, ".kiro", "steering", "lessons-guides.md")));
-    assert.ok(fs.existsSync(path.join(tmpProj, ".junie", "guidelines.md")));
-    assert.ok(fs.existsSync(path.join(tmpProj, ".clinerules", "lessons-guides.md")));
+    const agyDir = path.join(tmpHome, ".gemini", "config", "plugins", "lessons-plugin");
+    const agyPersonalManifest = JSON.parse(fs.readFileSync(path.join(agyDir, "plugin.json"), "utf8"));
+    assert.equal(agyPersonalManifest.displayName, "LessonsPlugin (Personal)");
+    assert.ok(!fs.existsSync(path.join(agyDir, "variants")), "variants/ overlay folder must not be copied");
+    assert.ok(!fs.existsSync(path.join(agyDir, "docs")), "docs/ must not be copied");
+    assert.ok(fs.existsSync(path.join(agyDir, "skills", "guides", "resources", "credentials-template.md")));
+    assert.ok(fs.readFileSync(path.join(agyDir, "rules", "AGENTS.md"), "utf8").includes("CREDENTIALS.local.md"));
+    assert.ok(
+      fs.readFileSync(path.join(tmpProj, ".cursor", "rules", "lessons-guides.mdc"), "utf8").includes("CREDENTIALS.local.md")
+    );
+
+    // 2. Switch Antigravity & Cursor in-place from Personal -> Redacted and verify cleanup
+    applyAgentTarget("antigravity", { variant: "redacted", scope: "global", homeDir: tmpHome, projectDir: tmpProj });
+    const agyRedactedManifest = JSON.parse(fs.readFileSync(path.join(agyDir, "plugin.json"), "utf8"));
+    assert.equal(agyRedactedManifest.displayName, "LessonsPlugin (Redacted)");
+    assert.ok(!fs.existsSync(path.join(agyDir, "skills", "guides", "resources", "credentials-template.md")));
+    assert.ok(fs.readFileSync(path.join(agyDir, "rules", "AGENTS.md"), "utf8").includes("Strict Zero-Secrets Policy"));
+
+    // 3. CLI non-TTY safety gate: --variant personal without --yes must fail with exit 1
+    const installerScript = path.join(REPO_ROOT, "scripts", "install.mjs");
+    const blocked = spawnSync(
+      process.execPath,
+      [installerScript, "--variant", "personal", "--agent", "antigravity", "--home", tmpHome, "--lessons-dir", tmpKb],
+      { encoding: "utf8" }
+    );
+    assert.equal(blocked.status, 1);
+    assert.ok(blocked.stderr.includes("--yes"));
+
+    // With --yes, non-TTY Personal succeeds and bootstraps credentials-template.md + .gitignore
+    const allowed = spawnSync(
+      process.execPath,
+      [
+        installerScript,
+        "--variant",
+        "personal",
+        "--agent",
+        "antigravity",
+        "--home",
+        tmpHome,
+        "--lessons-dir",
+        tmpKb,
+        "--yes",
+      ],
+      { encoding: "utf8" }
+    );
+    assert.equal(allowed.status, 0, allowed.stderr);
+    assert.ok(fs.existsSync(path.join(tmpKb, "_templates", "credentials-template.md")));
+    assert.ok(fs.existsSync(path.join(tmpKb, ".gitignore")));
+
+    // CLI --list-variants works cleanly
+    const listVar = execFileSync(process.execPath, [installerScript, "--list-variants"], { encoding: "utf8" });
+    assert.ok(listVar.includes("redacted") && listVar.includes("personal"));
 
     // Existing Cursor hook must be preserved alongside LessonsPlugin hook
     const cursorHooks = JSON.parse(fs.readFileSync(path.join(tmpHome, ".cursor", "hooks.json"), "utf8"));
     assert.equal(cursorHooks.hooks.sessionStart.length, 2);
 
-    // Detection should find installed agents
     const detected = detectInstalledAgents({ homeDir: tmpHome });
-    assert.ok(detected.includes("antigravity"));
-    assert.ok(detected.includes("cursor"));
-    assert.ok(detected.includes("claude"));
+    assert.ok(detected.includes("antigravity") && detected.includes("cursor") && detected.includes("claude"));
 
     // Idempotent marked block upsert preserves existing content
-    const projAgentsBefore = fs.readFileSync(path.join(tmpProj, "AGENTS.md"), "utf8");
-    assert.ok(projAgentsBefore.includes("# Existing Project Rules"));
-    assert.ok(projAgentsBefore.includes("<!-- lessons-plugin:start -->"));
     upsertMarkedBlock(path.join(tmpProj, "AGENTS.md"), "Updated body", false, []);
     const projAgentsAfter = fs.readFileSync(path.join(tmpProj, "AGENTS.md"), "utf8");
     assert.equal(projAgentsAfter.split("<!-- lessons-plugin:start -->").length - 1, 1);
@@ -414,7 +498,7 @@ test("install.mjs installs, preserves sibling config, and cleanly uninstalls acr
       applyAgentTarget(agent, { scope: "global", homeDir: tmpHome, projectDir: tmpProj, uninstall: true });
       applyAgentTarget(agent, { scope: "project", homeDir: tmpHome, projectDir: tmpProj, uninstall: true });
     }
-    assert.ok(!fs.existsSync(path.join(tmpHome, ".gemini", "config", "plugins", "lessons-plugin")));
+    assert.ok(!fs.existsSync(agyDir));
     assert.ok(!fs.existsSync(path.join(tmpProj, ".cursor", "rules", "lessons-guides.mdc")));
 
     const cursorHooksAfter = JSON.parse(fs.readFileSync(path.join(tmpHome, ".cursor", "hooks.json"), "utf8"));

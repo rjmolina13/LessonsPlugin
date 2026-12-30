@@ -8,8 +8,53 @@ import { resolveLessonsDir } from "./paths.mjs";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DEFAULT_TEMPLATE_PATH = path.resolve(__dirname, "..", "resources", "guide-template.md");
+const DEFAULT_CREDS_TEMPLATE_PATH = path.resolve(__dirname, "..", "resources", "credentials-template.md");
+const REPO_CREDS_TEMPLATE_PATH = path.resolve(
+  __dirname,
+  "..",
+  "..",
+  "..",
+  "variants",
+  "personal",
+  "resources",
+  "credentials-template.md"
+);
 
 const IGNORED_DIRS = new Set(["_templates", "node_modules"]);
+
+const GITIGNORE_START = "# lessons-plugin:start";
+const GITIGNORE_END = "# lessons-plugin:end";
+const GITIGNORE_BLOCK = [
+  GITIGNORE_START,
+  "# Local-only credential sidecars & secrets (never commit or publish)",
+  "*.local.md",
+  "CREDENTIALS*.md",
+  "*credentials*.md",
+  "*.creds.md",
+  ".env",
+  ".env.*",
+  "*.pem",
+  "*.key",
+  GITIGNORE_END,
+].join("\n");
+
+/**
+ * Determine whether a filename is a local-only credentials sidecar that must
+ * NEVER appear in INDEX.md or SessionStart hooks (in either variant).
+ */
+export function isCredentialFile(fileName) {
+  const lower = fileName.toLowerCase();
+  if (!lower.endsWith(".md")) return false;
+  return (
+    lower.endsWith(".local.md") ||
+    lower.endsWith(".creds.md") ||
+    lower === "credentials.md" ||
+    lower.startsWith("credentials.") ||
+    lower.startsWith("credentials-") ||
+    lower.startsWith("credentials_") ||
+    lower.startsWith("_credentials")
+  );
+}
 
 /**
  * Strip trailing YAML comments outside quotes and unwrap matching single/double quotes.
@@ -166,7 +211,8 @@ function toPosix(relPath) {
 }
 
 /**
- * Recursively collect all guides under lessonsRoot grouped by top-level topic directory.
+ * Recursively collect all regular (non-credential) guides under lessonsRoot
+ * grouped by top-level topic directory.
  */
 export function collectGuides(lessonsRoot) {
   const topics = new Map();
@@ -190,7 +236,11 @@ export function collectGuides(lessonsRoot) {
         const fullPath = path.join(dir, child.name);
         if (child.isDirectory()) {
           walk(fullPath);
-        } else if (child.isFile() && child.name.toLowerCase().endsWith(".md")) {
+        } else if (
+          child.isFile() &&
+          child.name.toLowerCase().endsWith(".md") &&
+          !isCredentialFile(child.name)
+        ) {
           const raw = fs.readFileSync(fullPath, "utf8");
           const { data, body, hasFrontmatter } = parseFrontmatter(raw);
           const fallback = extractFallbackMeta(body, child.name);
@@ -231,6 +281,197 @@ export function collectGuides(lessonsRoot) {
   }
 
   return new Map([...topics.entries()].sort((a, b) => a[0].localeCompare(b[0])));
+}
+
+/**
+ * Find all local credential sidecar files under lessonsRoot.
+ */
+export function findCredentialFiles(lessonsRoot) {
+  const found = [];
+  if (!fs.existsSync(lessonsRoot)) return found;
+
+  const walk = (dir) => {
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.name.startsWith(".") || IGNORED_DIRS.has(entry.name)) continue;
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(fullPath);
+      } else if (entry.isFile() && isCredentialFile(entry.name)) {
+        found.push(fullPath);
+      }
+    }
+  };
+
+  walk(lessonsRoot);
+  return found.sort();
+}
+
+/**
+ * Idempotently ensure <Documents>/Lessons/.gitignore ignores local credential files.
+ */
+export function ensureLessonsGitignore(lessonsRoot) {
+  fs.mkdirSync(lessonsRoot, { recursive: true });
+  const gitignorePath = path.join(lessonsRoot, ".gitignore");
+  let existing = "";
+  if (fs.existsSync(gitignorePath)) {
+    existing = fs.readFileSync(gitignorePath, "utf8").replace(/\r\n/g, "\n");
+  }
+
+  let updated;
+  const startIdx = existing.indexOf(GITIGNORE_START);
+  const endIdx = existing.indexOf(GITIGNORE_END);
+  if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
+    const before = existing.slice(0, startIdx).trimEnd();
+    const after = existing.slice(endIdx + GITIGNORE_END.length).trimStart();
+    updated = [before, GITIGNORE_BLOCK, after].filter(Boolean).join("\n\n") + "\n";
+  } else if (existing.trim()) {
+    updated = `${existing.trimEnd()}\n\n${GITIGNORE_BLOCK}\n`;
+  } else {
+    updated = `${GITIGNORE_BLOCK}\n`;
+  }
+
+  const changed = existing !== updated;
+  if (changed) {
+    fs.writeFileSync(gitignorePath, updated, "utf8");
+  }
+  return { gitignorePath, changed };
+}
+
+/**
+ * Enforce owner-only 0600 permissions on all credential files (POSIX/macOS/Linux/WSL).
+ */
+export function secureCredentialPermissions(lessonsRoot, platform = process.platform) {
+  const credFiles = findCredentialFiles(lessonsRoot);
+  const secured = [];
+  const skipped = [];
+
+  for (const filePath of credFiles) {
+    if (platform === "win32") {
+      skipped.push(filePath);
+      continue;
+    }
+    try {
+      const mode = fs.statSync(filePath).mode & 0o777;
+      if (mode !== 0o600) {
+        fs.chmodSync(filePath, 0o600);
+      }
+      secured.push(filePath);
+    } catch {
+      skipped.push(filePath);
+    }
+  }
+
+  return { total: credFiles.length, secured, skipped };
+}
+
+const PLACEHOLDER_RE =
+  /(?:<[^>]+>|\$\{[^}]+\}|your[-_ ]?(?:api[-_ ]?key|token|secret|password)|example|placeholder|changeme|dummy|redacted|xxx{2,}|123456)/i;
+
+const SECRET_PATTERNS = [
+  { id: "private-key", label: "Private key block", regex: /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----/ },
+  { id: "aws-access-key", label: "AWS Access Key ID", regex: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/ },
+  { id: "github-token", label: "GitHub token", regex: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}\b|\bgithub_pat_[A-Za-z0-9_]{30,}\b/ },
+  { id: "google-api-key", label: "Google API key", regex: /\bAIza[0-9A-Za-z_-]{35}\b/ },
+  { id: "slack-token", label: "Slack token", regex: /\bxox[baprs]-[0-9A-Za-z-]{10,}\b/ },
+  { id: "provider-secret-key", label: "API secret key (sk-*)", regex: /\bsk-(?:proj-|live-|test-|ant-)?[A-Za-z0-9_-]{20,}\b/ },
+  { id: "jwt-token", label: "JWT token", regex: /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/ },
+  { id: "bearer-token", label: "Bearer auth header", regex: /\bAuthorization\s*:\s*Bearer\s+[A-Za-z0-9._~+/=-]{20,}\b/i },
+  {
+    id: "inline-secret-assignment",
+    label: "Inline password/secret/token value",
+    regex: /\b(?:password|passwd|api[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token)\s*[:=]\s*["']?[A-Za-z0-9._~+/=-]{12,}["']?/i,
+  },
+];
+
+/**
+ * Scan regular guides for accidentally leaked secrets.
+ * In `redacted` mode, also flags any stray CREDENTIALS.local.md / *.local.md files.
+ * In `personal` mode, ignores credential sidecars and also checks .gitignore + 0600 perms.
+ */
+export function auditSecrets(lessonsRoot, options = {}) {
+  const mode = options.mode === "personal" ? "personal" : "redacted";
+  const platform = options.platform ?? process.platform;
+  const findings = [];
+
+  if (!fs.existsSync(lessonsRoot)) {
+    return { mode, findings, scannedFiles: 0 };
+  }
+
+  // 1. Scan all regular guides (both modes must keep regular guides 100% secret-free)
+  const topicsMap = collectGuides(lessonsRoot);
+  let scannedFiles = 0;
+  for (const guides of topicsMap.values()) {
+    for (const guide of guides) {
+      scannedFiles += 1;
+      const fullPath = path.join(lessonsRoot, guide.relPath);
+      const lines = fs.readFileSync(fullPath, "utf8").replace(/\r\n/g, "\n").split("\n");
+      for (let idx = 0; idx < lines.length; idx += 1) {
+        const line = lines[idx];
+        if (PLACEHOLDER_RE.test(line)) continue;
+        for (const rule of SECRET_PATTERNS) {
+          if (rule.regex.test(line)) {
+            findings.push({
+              severity: "error",
+              kind: rule.id,
+              file: guide.relPath,
+              line: idx + 1,
+              message: `Possible ${rule.label} detected in regular guide`,
+            });
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  // 2. Credential sidecar checks depend on active variant mode
+  const credFiles = findCredentialFiles(lessonsRoot);
+  if (mode === "redacted") {
+    for (const fullPath of credFiles) {
+      findings.push({
+        severity: "error",
+        kind: "stray-credential-file",
+        file: toPosix(path.relative(lessonsRoot, fullPath)),
+        line: 0,
+        message: "Credential sidecar exists while running in Redacted variant",
+      });
+    }
+  } else {
+    const gitignorePath = path.join(lessonsRoot, ".gitignore");
+    const gitignoreContent = fs.existsSync(gitignorePath)
+      ? fs.readFileSync(gitignorePath, "utf8")
+      : "";
+    if (!gitignoreContent.includes("*.local.md")) {
+      findings.push({
+        severity: "warning",
+        kind: "missing-gitignore",
+        file: ".gitignore",
+        line: 0,
+        message: "Missing *.local.md rule in Lessons/.gitignore (run --secure-creds)",
+      });
+    }
+    if (platform !== "win32") {
+      for (const fullPath of credFiles) {
+        try {
+          const perm = fs.statSync(fullPath).mode & 0o777;
+          if (perm !== 0o600) {
+            findings.push({
+              severity: "warning",
+              kind: "loose-permissions",
+              file: toPosix(path.relative(lessonsRoot, fullPath)),
+              line: 0,
+              message: `Permissions are 0${perm.toString(8)} instead of 0600 (run --secure-creds)`,
+            });
+          }
+        } catch {
+          // Ignore stat failures
+        }
+      }
+    }
+  }
+
+  return { mode, findings, scannedFiles };
 }
 
 /**
@@ -284,7 +525,17 @@ export function renderIndex(topicsMap) {
 /**
  * Non-destructively initialize the Lessons knowledge base directory.
  */
-export function initLessonsDir(lessonsRoot, templatePath = DEFAULT_TEMPLATE_PATH) {
+export function initLessonsDir(lessonsRoot, options = {}) {
+  const opts =
+    typeof options === "string" ? { templatePath: options } : options;
+  const variant = opts.variant === "personal" ? "personal" : "redacted";
+  const templatePath = opts.templatePath ?? DEFAULT_TEMPLATE_PATH;
+  const credsTemplatePath =
+    opts.credentialsTemplatePath ??
+    (fs.existsSync(DEFAULT_CREDS_TEMPLATE_PATH)
+      ? DEFAULT_CREDS_TEMPLATE_PATH
+      : REPO_CREDS_TEMPLATE_PATH);
+
   fs.mkdirSync(lessonsRoot, { recursive: true });
   const templatesDir = path.join(lessonsRoot, "_templates");
   fs.mkdirSync(templatesDir, { recursive: true });
@@ -296,11 +547,26 @@ export function initLessonsDir(lessonsRoot, templatePath = DEFAULT_TEMPLATE_PATH
     templateCreated = true;
   }
 
+  let credentialsTemplateCreated = false;
+  const destCredsTemplate = path.join(templatesDir, "credentials-template.md");
+  if (variant === "personal" && !fs.existsSync(destCredsTemplate) && fs.existsSync(credsTemplatePath)) {
+    fs.copyFileSync(credsTemplatePath, destCredsTemplate);
+    credentialsTemplateCreated = true;
+  }
+
+  const gitignoreResult = ensureLessonsGitignore(lessonsRoot);
+  const permsResult = secureCredentialPermissions(lessonsRoot);
   const indexResult = rebuildIndex(lessonsRoot);
+
   return {
     lessonsRoot,
+    variant,
     templatePath: destTemplate,
     templateCreated,
+    credentialsTemplatePath: destCredsTemplate,
+    credentialsTemplateCreated,
+    gitignoreChanged: gitignoreResult.changed,
+    securedCreds: permsResult.secured.length,
     ...indexResult,
   };
 }
@@ -340,7 +606,7 @@ export function rebuildIndex(lessonsRoot, options = {}) {
 }
 
 /**
- * Case-insensitive search across topic slugs, titles, tags, summaries, and paths.
+ * Case-insensitive search across regular guides (always excludes credential files).
  */
 export function searchGuides(lessonsRoot, query) {
   const needle = query.trim().toLowerCase();
@@ -373,9 +639,13 @@ function parseCliArgs(argv) {
   const args = {
     root: null,
     init: false,
+    variant: "redacted",
     check: false,
     resolvePath: false,
     search: null,
+    auditSecrets: false,
+    mode: "redacted",
+    secureCreds: false,
     help: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
@@ -384,12 +654,20 @@ function parseCliArgs(argv) {
       args.root = argv[++i];
     } else if (token === "--init") {
       args.init = true;
+    } else if (token === "--variant" && i + 1 < argv.length) {
+      args.variant = argv[++i].toLowerCase();
     } else if (token === "--check") {
       args.check = true;
     } else if (token === "--resolve-path") {
       args.resolvePath = true;
     } else if (token === "--search" && i + 1 < argv.length) {
       args.search = argv[++i];
+    } else if (token === "--audit-secrets") {
+      args.auditSecrets = true;
+    } else if (token === "--mode" && i + 1 < argv.length) {
+      args.mode = argv[++i].toLowerCase();
+    } else if (token === "--secure-creds") {
+      args.secureCreds = true;
     } else if (token === "-h" || token === "--help") {
       args.help = true;
     }
@@ -405,12 +683,16 @@ function main() {
         "Usage: node rebuild_index.mjs [options]",
         "",
         "Options:",
-        "  --root <path>     Override Lessons directory (default: LESSONS_DIR or <Documents>/Lessons)",
-        "  --init            Bootstrap Lessons directory, _templates/guide-template.md, and INDEX.md",
-        "  --check           Verify INDEX.md is up to date without writing (exits 1 if stale)",
-        "  --search <query>  Search guides by topic, title, tags, or summary",
-        "  --resolve-path    Print the resolved Lessons directory path and exit",
-        "  -h, --help        Show this help message",
+        "  --root <path>              Override Lessons directory (default: LESSONS_DIR or <Documents>/Lessons)",
+        "  --init                     Bootstrap Lessons directory, templates, .gitignore, and INDEX.md",
+        "  --variant <redacted|personal> Variant for --init (default: redacted)",
+        "  --check                    Verify INDEX.md is up to date without writing (exits 1 if stale)",
+        "  --search <query>           Search regular guides by topic, title, tags, or summary",
+        "  --audit-secrets            Scan regular guides for leaked secrets (exits 1 if findings exist)",
+        "  --mode <redacted|personal> Mode for --audit-secrets (default: redacted)",
+        "  --secure-creds             Ensure Lessons/.gitignore and 0600 Unix perms on CREDENTIALS.local.md, then rebuild INDEX.md",
+        "  --resolve-path             Print the resolved Lessons directory path and exit",
+        "  -h, --help                 Show this help message",
       ].join("\n")
     );
     return;
@@ -436,10 +718,36 @@ function main() {
     return;
   }
 
+  if (args.auditSecrets) {
+    const report = auditSecrets(lessonsRoot, { mode: args.mode });
+    if (report.findings.length === 0) {
+      console.log(
+        `Secret audit clean (${report.mode} mode; scanned ${report.scannedFiles} regular guides).`
+      );
+      return;
+    }
+    for (const f of report.findings) {
+      const loc = f.line > 0 ? `${f.file}:${f.line}` : f.file;
+      console.error(`[${f.severity.toUpperCase()}] ${loc} (${f.kind}) — ${f.message}`);
+    }
+    process.exitCode = 1;
+    return;
+  }
+
   if (args.init) {
-    const res = initLessonsDir(lessonsRoot);
+    const res = initLessonsDir(lessonsRoot, { variant: args.variant });
     console.log(
-      `Initialized Lessons KB at ${res.lessonsRoot} (${res.topicCount} topics, ${res.guideCount} guides).`
+      `Initialized Lessons KB (${res.variant}) at ${res.lessonsRoot} (${res.topicCount} topics, ${res.guideCount} guides).`
+    );
+    return;
+  }
+
+  if (args.secureCreds) {
+    const gi = ensureLessonsGitignore(lessonsRoot);
+    const perms = secureCredentialPermissions(lessonsRoot);
+    const idx = rebuildIndex(lessonsRoot);
+    console.log(
+      `Secured credentials (${perms.secured.length}/${perms.total} chmod 0600, .gitignore ${gi.changed ? "updated" : "ok"}) and indexed ${idx.topicCount} topics / ${idx.guideCount} guides.`
     );
     return;
   }

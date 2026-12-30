@@ -1,7 +1,7 @@
 {
   "name": "lessons-plugin",
-  "version": "1.0.0",
-  "description": "Cross-IDE, cross-OS evergreen Markdown knowledge base plugin for AI coding agents (~/Documents/Lessons/).",
+  "version": "1.1.0",
+  "description": "Cross-IDE, cross-OS evergreen Markdown knowledge base plugin for AI coding agents (~/Documents/Lessons/) with Redacted and Personal variants.",
   "type": "module",
   "license": "MIT",
   "author": "rjmolina13 <https://github.com/rjmolina13>",
@@ -18,9 +18,12 @@
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs",
-    "install:auto": "node ./scripts/install.mjs --agent auto",
+    "install:interactive": "node ./scripts/install.mjs --interactive",
+    "install:redacted": "node ./scripts/install.mjs --variant redacted --agent auto --yes",
+    "install:personal": "node ./scripts/install.mjs --variant personal --agent auto",
     "index:rebuild": "node ./skills/guides/scripts/rebuild_index.mjs",
-    "index:check": "node ./skills/guides/scripts/rebuild_index.mjs --check"
+    "index:check": "node ./skills/guides/scripts/rebuild_index.mjs --check",
+    "audit:secrets": "node ./skills/guides/scripts/rebuild_index.mjs --audit-secrets --mode redacted"
   },
   "keywords": [
     "ai-agent",

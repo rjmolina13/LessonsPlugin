@@ -1,7 +1,7 @@
 {
   "name": "lessons-plugin",
-  "version": "1.0.0",
-  "description": "Cross-IDE, cross-OS evergreen Markdown knowledge base in ~/Documents/Lessons/ with SessionStart index recall, lean milestone capture rule, and /guides slash command.",
+  "version": "1.1.0",
+  "description": "Cross-IDE, cross-OS evergreen Markdown knowledge base in ~/Documents/Lessons/ with strict secret redaction (or Personal variant via installer), SessionStart index recall, and /guides slash command.",
   "author": {
     "name": "rjmolina13",
     "url": "https://github.com/rjmolina13"

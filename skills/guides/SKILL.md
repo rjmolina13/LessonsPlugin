@@ -3,16 +3,16 @@ name: guides
 description: >-
   Distill completed projects, solved bugs, architectures, and workflows into
   reusable, dual AI- and human-readable evergreen Markdown guides under
-  ~/Documents/Lessons/<topic-slug>/, search existing guides, audit folder
-  hygiene, and rebuild INDEX.md. Use automatically after meaningful milestones
-  or whenever the user invokes /guides.
+  ~/Documents/Lessons/<topic-slug>/ with strict secret redaction, search
+  existing guides, audit folder hygiene and secret leaks, and rebuild INDEX.md.
+  Use automatically after meaningful milestones or whenever the user invokes /guides.
 argument-hint: "[save | search <query> | audit | rebuild-index | <topic>]"
 user-invocable: true
 ---
 
-# Guides — Evergreen Lessons Knowledge Base (`~/Documents/Lessons/`)
+# Guides (`Redacted` Variant) — Evergreen Lessons Knowledge Base (`~/Documents/Lessons/`)
 
-Manage a durable, cross-tool Markdown library of reusable engineering and domain guides stored in `<Documents>/Lessons/` (resolved portably via `LESSONS_DIR`, Linux `XDG_DOCUMENTS_DIR`, Windows OneDrive/Documents, or `~/Documents/Lessons`).
+Manage a durable, shareable, zero-secrets Markdown library of reusable engineering and domain guides stored in `<Documents>/Lessons/` (resolved portably via `LESSONS_DIR`, Linux `XDG_DOCUMENTS_DIR`, Windows OneDrive/Documents, or `~/Documents/Lessons`).
 
 Resolve helper script paths relative to this skill directory (`scripts/rebuild_index.mjs` and `resources/guide-template.md`).
 
@@ -22,9 +22,9 @@ Resolve helper script paths relative to this skill directory (`scripts/rebuild_i
 
 | Invocation | Action |
 | :--- | :--- |
-| `/guides` or `/guides save [topic]` | *(Default)* Distill verified, reusable learnings from the current session into `<Documents>/Lessons/<topic-slug>/` and rebuild `INDEX.md`. |
+| `/guides` or `/guides save [topic]` | *(Default)* Distill verified, reusable learnings from the current session into `<Documents>/Lessons/<topic-slug>/` with all auth/creds redacted, and rebuild `INDEX.md`. |
 | `/guides search <query>` | Search `INDEX.md` and guides using `node scripts/rebuild_index.mjs --search "<query>"`, then read only matching `.md` files. |
-| `/guides audit` | Inspect `<Documents>/Lessons/` for conversation-titled folders, duplicate/fragmented topics, missing YAML frontmatter, leaked secrets, or stale `INDEX.md` (`--check`). |
+| `/guides audit` | Inspect `<Documents>/Lessons/` for conversation-titled folders, duplicate/fragmented topics, missing YAML frontmatter, stale `INDEX.md` (`--check`), and leaked secrets or stray credential files (`--audit-secrets --mode redacted`). |
 | `/guides rebuild-index` | Run `node scripts/rebuild_index.mjs` to deterministically regenerate `INDEX.md`. |
 
 ---
@@ -32,7 +32,7 @@ Resolve helper script paths relative to this skill directory (`scripts/rebuild_i
 ## Authoring Procedure (`save` mode)
 
 ### 1. Resolve Root & Bootstrap If Needed
-Run `node scripts/rebuild_index.mjs --resolve-path` (or `--init` if `<Documents>/Lessons/` does not yet exist) so the root directory, `_templates/guide-template.md`, and `INDEX.md` are ready on any OS.
+Run `node scripts/rebuild_index.mjs --resolve-path` (or `--init` if `<Documents>/Lessons/` does not yet exist) so the root directory, `_templates/guide-template.md`, `.gitignore`, and `INDEX.md` are ready on any OS.
 
 ### 2. Inspect Existing Topics First (Merge-First Rule)
 1. Read `<Documents>/Lessons/INDEX.md` and list existing subdirectories.
@@ -72,13 +72,13 @@ Start from `resources/guide-template.md` (or `<Documents>/Lessons/_templates/gui
   - Keep predictable core headings (`## When to Use`, `## Prerequisites / Environment`, `## Solution / Procedure`, `## Gotchas & Root Causes (Why)`, `## Verification / Quick Reference`, `## Related Guides`).
   - Record exact error strings, versions, flags, file paths, and verification commands rather than vague summaries.
 
-### 5. Mandatory Secret-Redaction Gate
-Before writing to disk, verify the drafted guide contains **zero** API keys, bearer/OAuth tokens, passwords, session cookies, private keys, certificates, or sensitive private credentials. Replace sensitive values with clear placeholders (`<API_KEY>`, `<DB_HOST>`).
+### 5. Mandatory Strict Redaction Gate (`Redacted` Variant)
+Before writing to disk, verify the drafted guide contains **zero** user auth, API keys, OAuth/bearer tokens, passwords, session cookies, private keys, certificates, personal account emails/usernames, or sensitive private hosts/IPs. Replace sensitive values with clear placeholders (`<API_KEY>`, `<USER_EMAIL>`, `<DB_HOST>`). Never create or read `CREDENTIALS.local.md` files in this variant.
 
-### 6. Rebuild `INDEX.md` Deterministically
+### 6. Rebuild `INDEX.md` & Verify Zero Secret Leaks
 Run:
 ```bash
-node scripts/rebuild_index.mjs
+node scripts/rebuild_index.mjs && node scripts/rebuild_index.mjs --audit-secrets --mode redacted
 ```
 Confirm exit code `0`.
 
@@ -90,8 +90,9 @@ Reply with clickable `file://` links to the created or updated guide(s) and `IND
 ## Audit Procedure (`audit` mode)
 
 1. Run `node scripts/rebuild_index.mjs --check` to verify whether `INDEX.md` is in sync.
-2. List all topic folders and `.md` files under `<Documents>/Lessons/` (excluding `_templates/` and hidden folders).
-3. Flag any of the following and propose targeted cleanups (wait for user confirmation before deleting or renaming existing user guides):
+2. Run `node scripts/rebuild_index.mjs --audit-secrets --mode redacted` to scan regular guides for leaked credentials and flag any stray `CREDENTIALS.local.md` / `*.local.md` files.
+3. List all topic folders and `.md` files under `<Documents>/Lessons/` (excluding `_templates/` and hidden folders).
+4. Flag any of the following and propose targeted cleanups (wait for user confirmation before deleting or renaming existing user guides):
    - Conversation-titled or date-stamped directories/files.
    - Near-duplicate topic folders that should be merged.
    - Guides missing required YAML frontmatter (`title`, `topic`, `type`, `tags`, `updated`, `summary`).
