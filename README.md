@@ -297,7 +297,7 @@ Contributions are what make the open-source community an awesome place to learn,
 
 1. Fork the Project
 2. Create your Feature Branch (`git checkout -b feature/AmazingFeature`)
-3. Run the test suite (`npm test` / `node --test tests/*.test.mjs`) and `agy plugin validate .` (if Antigravity CLI is installed)
+3. Run the test suite (`npm test` / `node --test`) and `agy plugin validate .` (if Antigravity CLI is installed)
 4. Commit your Changes (`git commit -m 'feat: add AmazingFeature'`)
 5. Push to the Branch (`git push origin feature/AmazingFeature`)
 6. Open a Pull Request

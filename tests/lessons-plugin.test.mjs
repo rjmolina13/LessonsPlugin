@@ -391,6 +391,26 @@ test("session_start_index.mjs adapts formats, excludes credentials, enforces cap
     assert.ok(compacted.length <= 1200, `Expected <= 1200 chars, got ${compacted.length}`);
     assert.ok(compacted.includes("compacted for startup budget"));
 
+    // Regression check for long OS temp paths (e.g., macOS /var/folders/... or Windows AppData)
+    const deepRoot = path.join(
+      tmp,
+      "very-long-os-temp-prefix-simulating-macos-var-folders-and-windows-appdata",
+      "nested-lessons-root"
+    );
+    fs.mkdirSync(deepRoot, { recursive: true });
+    for (let i = 0; i < 30; i += 1) {
+      const slug = `deep-topic-${String(i).padStart(2, "0")}`;
+      fs.mkdirSync(path.join(deepRoot, slug), { recursive: true });
+      fs.writeFileSync(
+        path.join(deepRoot, slug, "guide.md"),
+        `---\ntitle: Deep Guide ${i}\ntopic: ${slug}\ntype: reference\ntags: [deep]\nupdated: 2026-12-30\nsummary: ${"Long summary text ".repeat(5)}\n---\n`,
+        "utf8"
+      );
+    }
+    rebuildIndex(deepRoot);
+    const deepCompacted = buildStartupContext(deepRoot, 1200);
+    assert.ok(deepCompacted.length <= 1200, `Expected <= 1200 chars on deep path, got ${deepCompacted.length}`);
+
     const scriptPath = path.join(REPO_ROOT, "skills", "guides", "scripts", "session_start_index.mjs");
     const stdout = execFileSync(process.execPath, [scriptPath, "--root", tmp], {
       input: JSON.stringify({ conversationId: "test-123", hookEventName: "SessionStart" }),

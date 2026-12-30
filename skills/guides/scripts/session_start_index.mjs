@@ -53,6 +53,8 @@ export function buildCompactTopicOverview(lessonsRoot, maxChars = DEFAULT_MAX_CH
     "",
   ];
 
+  const moreLine = `- ...and more topics (inspect ${path.join(lessonsRoot, "INDEX.md")})`;
+
   for (const [topicSlug, guides] of topicsMap.entries()) {
     const tagCounts = new Map();
     for (const g of guides) {
@@ -66,14 +68,18 @@ export function buildCompactTopicOverview(lessonsRoot, maxChars = DEFAULT_MAX_CH
       .map(([tag]) => tag);
     const tagPart = topTags.length > 0 ? ` — tags: ${topTags.join(", ")}` : "";
     const entryLine = `- ${topicSlug}/ (${guides.length} ${guides.length === 1 ? "guide" : "guides"})${tagPart}`;
-    if (lines.join("\n").length + entryLine.length + 60 > maxChars) {
-      lines.push(`- ...and more topics (inspect ${path.join(lessonsRoot, "INDEX.md")})`);
+    const currentLen = lines.join("\n").length;
+    if (currentLen + 1 + entryLine.length + 1 + moreLine.length > maxChars) {
+      if (currentLen + 1 + moreLine.length <= maxChars) {
+        lines.push(moreLine);
+      }
       break;
     }
     lines.push(entryLine);
   }
 
-  return lines.join("\n");
+  const output = lines.join("\n");
+  return output.length > maxChars ? output.slice(0, maxChars) : output;
 }
 
 /**

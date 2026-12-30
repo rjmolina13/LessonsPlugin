@@ -17,7 +17,7 @@
     "lessons-plugin": "./scripts/install.mjs"
   },
   "scripts": {
-    "test": "node --test tests/*.test.mjs",
+    "test": "node --test",
     "install:interactive": "node ./scripts/install.mjs --interactive",
     "install:redacted": "node ./scripts/install.mjs --variant redacted --agent auto --yes",
     "install:personal": "node ./scripts/install.mjs --variant personal --agent auto",
